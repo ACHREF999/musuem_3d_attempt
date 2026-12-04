@@ -8,7 +8,8 @@ import { DioramaLights } from '../kit'
 import { inHall } from '../../data/hall'
 import { useUiStore } from '../../store/useUiStore'
 import { nav } from '../nav'
-import { ARCHIVE_DOOR, EYE, HALL_Z, HATCH, LOBBY_Y, SX, SZ, stairPoint } from './arrivalLayout'
+import { ARCHIVE_DOOR, EYE, HALL_Z, HATCH, LOBBY_Y, MACHINES, SX, SZ, stairPoint } from './arrivalLayout'
+import { TERMINAL_SCREEN, terminalFitsScreen } from '../../lib/terminalView'
 import { STOP_BY_ID, WALK_LEN, lookBy, nearestStop, pointAt, resetWalk, walk, walkBy } from './promenade'
 import { HallRoom } from './HallScene'
 import { Exterior } from './EntranceScene'
@@ -323,6 +324,20 @@ export function ArrivalWorld({ scene, motionOff }: { scene: Scene; motionOff: bo
       v.tLook.z += HALL_Z
       tFov = 56 + 12 * narrow
       smoothT = 0.32
+      if (ui.panel === 'terminal' && terminalFitsScreen(size.width, size.height)) {
+        // sit down at the computer: square in front of the monitor, its screen filling most of the view
+        const m = MACHINES.terminal
+        const fx = Math.sin(m.r)
+        const fz = Math.cos(m.r)
+        const sx = m.x + fx * TERMINAL_SCREEN.z
+        const sz = m.z + fz * TERMINAL_SCREEN.z
+        const half = Math.tan((tFov * Math.PI) / 360)
+        const d = Math.max((TERMINAL_SCREEN.h * 1.55) / (2 * half), (TERMINAL_SCREEN.w * 1.3) / (2 * half * (size.width / size.height)))
+        v.tPos.set(sx + fx * d, LOBBY_Y + TERMINAL_SCREEN.y, HALL_Z + sz + fz * d)
+        v.tLook.set(sx, LOBBY_Y + TERMINAL_SCREEN.y, HALL_Z + sz)
+        walk.yaw = 0
+        smoothT = 0.45
+      }
       if (cine.archiveOpening) {
         const a = smooth(cine.archiveT / 0.8)
         v.focus.set(ARCHIVE_DOOR.x, LOBBY_Y + 2.3, HALL_Z + ARCHIVE_DOOR.z)

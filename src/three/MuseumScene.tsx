@@ -21,6 +21,7 @@ import { Hud } from './Hud'
 import { layoutExhibits, type Placed } from './layout'
 import { HallAccess } from './HallAccess'
 import { cine } from './cine'
+import { overlayRoot } from './overlay'
 import { clearFocus, nav } from './nav'
 import { lookBy, walk, walkBy } from './scenes/promenade'
 import { ArrivalWorld } from './scenes/ArrivalWorld'
@@ -225,6 +226,13 @@ export default function MuseumScene() {
           </Canvas>
         </SceneBoundary>
       </div>
+      {/* interactive HTML living on 3D surfaces (the terminal's monitor), outside the aria-hidden canvas */}
+      <div
+        ref={(el) => {
+          overlayRoot.current = el
+        }}
+        className="pointer-events-none absolute inset-0 z-[55]"
+      />
 
       {scene === 'entrance' && <EntranceUI />}
       {scene === 'stairs' && <StairsUI />}

@@ -1,15 +1,11 @@
-import { useEffect, useState } from 'react'
-import { useMotionOff } from '../../hooks/useMotionOff'
-import { PLACEHOLDER_TEXT, TERMINAL_MESSAGE } from '../../data/story'
+import { PLACEHOLDER_TEXT } from '../../data/story'
 import { getStation } from '../../data/stations'
 import { useT } from '../../i18n'
 import { closePanel } from '../../lib/scenes'
-import { copyText } from '../../lib/share'
+import { useTerminalOnScreen } from '../../lib/terminalView'
 import { useMuseumStore } from '../../store/useMuseumStore'
-import { useUiStore } from '../../store/useUiStore'
+import { TerminalConsole } from '../TerminalConsole'
 import { PanelShell } from './PanelShell'
-
-export const CURL_COMMAND = 'curl -sL musee-futurs-oublies.vercel.app'
 
 /**
  * The contract every challenge game follows: it renders inside the station's panel and calls
@@ -49,44 +45,18 @@ export function SalonPanel() {
 }
 
 /**
- * curl-moi ça — the terminal receives the message from 2046 (key "The message").
- * TODO-CHALLENGE: the same text will be served by the real `curl` endpoint (text/plain, 80 columns);
- * this panel will then fetch that endpoint instead of showing the static copy.
+ * curl-moi ça — the Archive Terminal (key "The message"). Its `curl` talks to the real endpoint
+ * (src/lib/curl.ts, served by middleware.ts on Vercel). In 3D on a wide screen the terminal is
+ * drawn on the computer's monitor (see three/TerminalScreen.tsx), so no panel is shown here.
  */
 export function TerminalPanel() {
   const t = useT()
-  const off = useMotionOff()
-  const lang = useMuseumStore((s) => s.language)
-  const announce = useUiStore((s) => s.announce)
-  const [copied, setCopied] = useState(false)
-
-  useEffect(() => {
-    const id = window.setTimeout(() => useMuseumStore.getState().completeMission('message'), off ? 0 : 1800)
-    return () => window.clearTimeout(id)
-  }, [off])
-
-  const copy = async () => {
-    const ok = await copyText(CURL_COMMAND)
-    setCopied(ok)
-    announce(ok ? t.copied : t.linkFailed, true)
-    if (ok) window.setTimeout(() => setCopied(false), 2000)
-  }
+  const onScreen = useTerminalOnScreen()
+  if (onScreen) return null
   return (
-    <PanelShell title={t.stations.terminal.name} icon="🖥️" onClose={closePanel} initial="[data-primary]">
-      <div className="rounded-xl border border-emerald-400/40 bg-black p-4 font-mono text-sm text-emerald-300 shadow-[inset_0_0_30px_rgba(16,185,129,0.15)]">
-        <p>$ {CURL_COMMAND}</p>
-        <pre className="mt-3 font-mono whitespace-pre-wrap text-emerald-100">
-          {TERMINAL_MESSAGE[lang]}
-          <span aria-hidden="true" className={`ml-0.5 inline-block h-4 w-2 translate-y-0.5 bg-emerald-300 ${off ? '' : 'animate-pulse'}`} />
-        </pre>
-      </div>
-      <div className="mt-4 flex gap-2">
-        <button type="button" onClick={copy} className="flex-1 rounded-full border border-emerald-300/60 px-5 py-2 font-semibold text-emerald-200 hover:bg-white/10">
-          📋 {copied ? t.copied : t.copy}
-        </button>
-        <button type="button" data-primary onClick={closePanel} className="flex-1 rounded-full bg-emerald-300 px-5 py-2 font-semibold text-night hover:bg-white">
-          {t.closePanel}
-        </button>
+    <PanelShell title={t.stations.terminal.name} icon="🖥️" onClose={closePanel} initial="[data-terminal-input]">
+      <div className="rounded-xl border border-emerald-400/40 bg-black p-4 shadow-[inset_0_0_30px_rgba(16,185,129,0.15)]">
+        <TerminalConsole variant="panel" onExit={closePanel} />
       </div>
     </PanelShell>
   )

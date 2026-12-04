@@ -140,11 +140,34 @@ export const PLACEHOLDER_TEXT = L(
   'The game will live here. For now, this fragment is yours.',
 )
 
-/** The message from 2046, as shown by the terminal (the real `curl` endpoint will serve the same text). */
+/** The message from 2046, served by the real `curl` endpoint (src/lib/curl.ts) and the in-game terminal. */
 export const TERMINAL_MESSAGE = L(
   'MESSAGE REÇU — 2046\n\nElle n’était pas méchante.\nElle était sans surveillance.\n\nApprends à la lire\ntant qu’elle sait encore t’écouter.\n\n— toi',
   'MESSAGE RECEIVED — 2046\n\nIt wasn’t cruel.\nIt was unattended.\n\nLearn to read it\nwhile it still knows how to listen.\n\n— you',
 )
+
+/** The Archive Terminal (an interactive shell on the computer in the hall). */
+export const TERMINAL_UI = {
+  label: L('Terminal des archives', 'Archive terminal'),
+  boot: L(
+    'ARCHIVES-OS 2046 · liaison temporelle établie\nUn seul serveur répond encore. Tape `help`.',
+    'ARCHIVES-OS 2046 · temporal link established\nOnly one server still answers. Type `help`.',
+  ),
+  help: L(
+    'commandes :\n  curl <adresse>   interroge un serveur\n  clear            efface l’écran\n  whoami           qui es-tu ?\n  exit             ferme le terminal',
+    'commands:\n  curl <address>   query a server\n  clear            clear the screen\n  whoami           who are you?\n  exit             close the terminal',
+  ),
+  whoami: L('visiteur (2026) — mémoire : instable', 'visitor (2026) — memory: unstable'),
+  notFound: (cmd: string) => L(`${cmd} : commande introuvable. Tape \`help\`.`, `${cmd}: command not found. Type \`help\`.`),
+  curlUsage: L('curl : il manque une adresse. Essaie : ', 'curl: no address given. Try: '),
+  curlNoHost: (host: string) =>
+    L(`curl: (6) Could not resolve host: ${host}\n# en 2046, plus rien d’autre ne répond.`, `curl: (6) Could not resolve host: ${host}\n# in 2046, nothing else answers.`),
+  connecting: L('connexion…', 'connecting…'),
+  received: L('Message reçu. La clé « Le message » est à toi.', 'Message received. The key “The message” is yours.'),
+  run: L('Lancer la commande', 'Run the command'),
+  inputLabel: L('Commande', 'Command'),
+  copyReal: L('Copier pour ton vrai terminal', 'Copy for your real terminal'),
+}
 
 /* ------------------------------------------------------------------ UI */
 

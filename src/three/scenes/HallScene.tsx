@@ -18,6 +18,8 @@ import { Bench, LitSign, Poster, PottedPlant, SecurityCamera, VentFan, WallClock
 import { emojiTexture } from '../textures'
 import { ARCHIVE_DOOR, BRIDGE_Z, HALL_Z, HD, HH, HW, LOBBY_Y, MACHINES, PLINTHS } from './arrivalLayout'
 import { WALK_LEN, pointAt, walkCurve } from './promenade'
+import { TERMINAL_SCREEN, useTerminalOnScreen } from '../../lib/terminalView'
+import { TerminalScreen } from '../TerminalScreen'
 
 const MISSION_OF: Record<string, string> = { wall: 'incident', terminal: 'message', salon: 'salon' }
 
@@ -243,6 +245,9 @@ function Machine({ id, active, motionOff }: { id: 'wall' | 'salon' | 'terminal';
   const root = useRef<THREE.Group>(null)
   const near = useNear(root, 8)
   const color = id === 'terminal' ? PAL.cyan : id === 'wall' ? PAL.lavender : PAL.amber
+  // the terminal's shell is drawn on its own monitor (wide screens; otherwise it opens as a panel)
+  const onScreen = useTerminalOnScreen()
+  const terminalOpen = useUiStore((s) => id === 'terminal' && active && onScreen && s.panel === 'terminal')
   const open = () => {
     if (canClick()) openStation(id)
   }
@@ -282,15 +287,26 @@ function Machine({ id, active, motionOff }: { id: 'wall' | 'salon' | 'terminal';
       )}
       {id === 'terminal' && (
         <>
-          {/* a desk with an old terminal and a humming tower */}
+          {/* a desk with an old CRT terminal (its screen hosts the real shell) and a humming tower */}
           <Block size={[2, 0.9, 1]} color={PAL.wallDark} position={[0, 0.45, 0]} r={0.06} />
           <Block size={[2.1, 0.1, 1.1]} color={PAL.trim} position={[0, 0.94, 0]} r={0.03} />
-          <Block size={[0.9, 0.8, 0.8]} color={hover ? '#5d5584' : PAL.metalLight} position={[0, 1.4, -0.05]} r={0.1} metallic />
-          <mesh position={[0, 1.42, 0.36]} material={lamp('#1f5b57')}>
-            <planeGeometry args={[0.66, 0.5]} />
+          <Block size={[1.44, 1.06, 0.62]} color={hover ? '#5d5584' : PAL.metalLight} position={[0, TERMINAL_SCREEN.y, TERMINAL_SCREEN.z - 0.32]} r={0.1} metallic />
+          <Block size={[0.6, 0.08, 0.45]} color={PAL.metal} position={[0, 1.02, TERMINAL_SCREEN.z - 0.32]} r={0.03} metallic />
+          <Block size={[0.9, 0.7, 0.4]} color={PAL.metal} position={[0, TERMINAL_SCREEN.y + 0.05, TERMINAL_SCREEN.z - 0.75]} r={0.12} metallic />
+          <mesh position={[0, TERMINAL_SCREEN.y, TERMINAL_SCREEN.z]} material={lamp(terminalOpen ? '#020a07' : '#1f5b57')}>
+            <planeGeometry args={[TERMINAL_SCREEN.w, TERMINAL_SCREEN.h]} />
           </mesh>
-          <Blink position={[-0.15, 1.5, 0.37]} color={PAL.cyan} size={0.16} period={1.0} duty={0.55} motionOff={motionOff} />
-          <Block size={[0.8, 0.05, 0.3]} color={PAL.metal} position={[0, 1.02, 0.35]} r={0.02} />
+          {terminalOpen ? (
+            <TerminalScreen />
+          ) : (
+            <>
+              <Text font={FONT_URL} position={[-TERMINAL_SCREEN.w / 2 + 0.08, TERMINAL_SCREEN.y + TERMINAL_SCREEN.h / 2 - 0.08, TERMINAL_SCREEN.z + 0.005]} fontSize={0.065} color="#8ff5d8" anchorX="left" anchorY="top" maxWidth={TERMINAL_SCREEN.w - 0.16}>
+                {'ARCHIVES-OS 2046\n> link established\n> waiting for a visitor_'}
+              </Text>
+              <Blink position={[-0.3, TERMINAL_SCREEN.y - 0.2, TERMINAL_SCREEN.z + 0.006]} color={PAL.cyan} size={0.08} period={1.0} duty={0.55} motionOff={motionOff} />
+            </>
+          )}
+          <Block size={[0.9, 0.05, 0.3]} color={PAL.metal} position={[0, 1.02, 0.36]} r={0.02} />
           <Block size={[0.45, 1.1, 0.7]} color={PAL.metal} position={[1.35, 0.55, 0]} r={0.05} metallic />
           <Blink position={[1.35, 0.9, 0.36]} color={PAL.cyan} size={0.05} period={0.6} duty={0.5} motionOff={motionOff} />
           <Blink position={[1.35, 0.8, 0.36]} color={PAL.amber} size={0.05} period={1.3} duty={0.4} motionOff={motionOff} />

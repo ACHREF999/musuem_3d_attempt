@@ -68,3 +68,26 @@ html[data-reduced-motion="true"] *::after {
 html[data-readable="true"] .animate-pulse {
   animation: none;
 }
+
+/* The Archive Terminal on the hall computer: a green CRT with faint scanlines */
+.terminal-crt {
+  position: relative;
+  box-shadow:
+    inset 0 0 60px rgba(16, 185, 129, 0.18),
+    0 0 40px rgba(53, 216, 208, 0.25);
+  text-shadow: 0 0 6px rgba(52, 211, 153, 0.45);
+}
+.terminal-crt::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, 0.22) 2px 4px);
+  border-radius: inherit;
+}
+html[data-readable="true"] .terminal-crt {
+  text-shadow: none;
+}
+html[data-readable="true"] .terminal-crt::after {
+  display: none;
+}
