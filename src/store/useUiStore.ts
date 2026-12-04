@@ -1,0 +1,116 @@
+import { create } from 'zustand'
+import { systemPrefersReducedMotion, webglAvailable } from '../lib/webgl'
+import type { Localized, PanelId, Room } from './../types'
+import { useMuseumStore } from './useMuseumStore'
+
+export type RoomFilter = Room | 'all'
+export type View = '3d' | '2d'
+
+interface UiState {
+  view: View
+  filter: RoomFilter
+  highlightId: string | null
+  /** Text read out by the aria-live region */
+  announcement: string
+  /** quiet announcements are read by screen readers but not shown as a toast */
+  quiet: boolean
+  // --- 3D museum ---
+  /** Exhibit whose card is open in the 3D overlay */
+  openId: string | null
+  /** Exhibit the 3D camera is facing (hover/keyboard focus/click) */
+  focusedId: string | null
+  currentYear: number
+  introDone: boolean
+  sound: boolean
+  // --- guided tour (works in both views) ---
+  tourActive: boolean
+  tourPaused: boolean
+  tourIndex: number
+  tourTotal: number
+  /** Exhibit currently being visited */
+  tourId: string | null
+  /** Bumped each time the tour crosses the 2026 portal (triggers the portal effect) */
+  portalPulse: number
+  // --- donations ---
+  donateOpen: boolean
+  onboardingOpen: boolean
+  settingsOpen: boolean
+  /** Open dialog from a 3D object / 2D button (curator, vault, stations, map…) */
+  panel: PanelId | null
+  /** The visitor has pressed Enter / Continue on the landing scene this session */
+  landed: boolean
+  /** Scene-change fade: null = clear, otherwise the colour of the veil */
+  veil: 'dark' | 'light' | null
+  /** Mission just completed (drives the little celebration) */
+  celebration: { id: string; n: number } | null
+  /** Exhibit that was just donated (drives the appear effect) */
+  freshId: string | null
+  /** What Écho is saying right now (n bumps so the same lines can be replayed) */
+  echo: { lines: Localized[]; n: number } | null
+  setDonateOpen: (open: boolean) => void
+  setOnboardingOpen: (open: boolean) => void
+  setSettingsOpen: (open: boolean) => void
+  setPanel: (p: PanelId | null) => void
+  setView: (v: View) => void
+  setFilter: (f: RoomFilter) => void
+  setHighlight: (id: string | null) => void
+  announce: (msg: string, quiet?: boolean) => void
+  setOpenId: (id: string | null) => void
+  setSound: (on: boolean) => void
+}
+
+let n = 0
+
+/** True while any modal dialog is open (3D controls and the tour stand still). */
+export const isModalOpen = (s: {
+  donateOpen: boolean
+  onboardingOpen: boolean
+  settingsOpen: boolean
+  panel: PanelId | null
+}) => s.donateOpen || s.onboardingOpen || s.settingsOpen || s.panel !== null
+
+/** 3D by default — unless WebGL is missing or the visitor prefers reduced motion. */
+const initialView = (): View =>
+  webglAvailable() &&
+  !(useMuseumStore.getState().reducedMotion || systemPrefersReducedMotion())
+    ? '3d'
+    : '2d'
+
+export const useUiStore = create<UiState>()((set) => ({
+  view: initialView(),
+  filter: 'all',
+  highlightId: null,
+  announcement: '',
+  quiet: false,
+  openId: null,
+  focusedId: null,
+  currentYear: 2006,
+  introDone: false,
+  sound: false,
+  tourActive: false,
+  tourPaused: false,
+  tourIndex: 0,
+  tourTotal: 0,
+  tourId: null,
+  portalPulse: 0,
+  donateOpen: false,
+  onboardingOpen: false,
+  settingsOpen: false,
+  panel: null,
+  landed: false,
+  veil: null,
+  celebration: null,
+  freshId: null,
+  echo: null,
+  setDonateOpen: (donateOpen) => set({ donateOpen }),
+  setOnboardingOpen: (onboardingOpen) => set({ onboardingOpen }),
+  setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  setPanel: (panel) => set({ panel }),
+  setView: (view) => set({ view, openId: null, focusedId: null }),
+  setFilter: (filter) => set({ filter }),
+  setHighlight: (highlightId) => set({ highlightId }),
+  // The invisible suffix lets screen readers re-announce an identical message
+  announce: (msg, quiet = false) => set({ announcement: msg + (n++ % 2 ? '​' : ''), quiet }),
+  setOpenId: (openId) => set({ openId }),
+  setSound: (sound) => set({ sound }),
+}))

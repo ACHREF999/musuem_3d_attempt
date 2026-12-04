@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Orbitron", "Inter", system-ui, sans-serif;
+  /* museum palette: deep violet, purple, lavender, cyan, amber */
+  --color-night: #211936;
+  --color-ink: #2a2045;
+  --color-purple: #48316f;
+  --color-past: #ffad63;
+  --color-future: #35d8d0;
+  --color-memory: #a78bfa;
+}
+
+html {
+  color-scheme: dark;
+  background: var(--color-night);
+  color: #e8eaf6;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  min-height: 100svh;
+}
+
+h1,
+h2,
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
+}
+
+/* Readable mode: bigger text, higher contrast, no decorative fonts */
+html[data-readable="true"] {
+  font-size: 120%;
+  letter-spacing: 0.02em;
+  line-height: 1.7;
+  background: #000;
+  color: #fff;
+}
+
+html[data-readable="true"] h1,
+html[data-readable="true"] h2,
+html[data-readable="true"] .font-display {
+  font-family: var(--font-sans);
+  letter-spacing: 0.02em;
+}
+
+/* Reduced motion: honour the user's choice as well as the OS setting */
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Always-visible keyboard focus */
+:focus-visible {
+  outline: 3px solid #fde68a;
+  outline-offset: 3px;
+}
+
+/* Readable mode: no glow or pulse decorations either */
+html[data-readable="true"] .animate-pulse {
+  animation: none;
+}
