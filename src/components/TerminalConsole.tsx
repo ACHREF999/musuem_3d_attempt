@@ -1,62 +1,76 @@
 /*
- * The Archive Terminal: a small shell whose `curl` really talks to the museum's curl endpoint
- * (`/api/curl`, see src/lib/curl.ts). Receiving the message from 2046 gives the key "The message".
+ * The Archive Terminal: a small shell whose `curl` really talks to the museum's curl server
+ * (MUSEUM_HOST, reached through the same-origin proxy — see src/lib/curl.ts). The first reply
+ * received from it brings the transmission from 2046 and the key "The message".
  * Rendered on the 3D monitor (wide screens) or inside a panel (2D / phones).
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { TERMINAL_UI } from '../data/story'
+import { TERMINAL_MESSAGE, TERMINAL_UI } from '../data/story'
 import { useMotionOff } from '../hooks/useMotionOff'
-import { CURL_API, CURL_COMMAND, MAX_COLS, MUSEUM_HOST, renderCurl, type CurlReply } from '../lib/curl'
+import { CURL_COMMAND, MUSEUM_HOST, curlRequest, parseAnsi, sliceSegments, visibleLength, type Segment } from '../lib/curl'
 import { copyText } from '../lib/share'
 import { useT } from '../i18n'
 import { useMuseumStore } from '../store/useMuseumStore'
 import { useUiStore } from '../store/useUiStore'
-import type { Lang } from '../types'
 
-type Kind = 'in' | 'out' | 'err' | 'sys' | 'ok'
+type Kind = 'in' | 'out' | 'err' | 'sys' | 'ok' | 'server'
 interface Line {
   id: number
   kind: Kind
-  text: string
+  segs: Segment[]
+  /** visible characters while the terminal is still "typing" it (undefined = all) */
+  shown?: number
 }
 
 const PROMPT = 'visitor@2026:~$'
 const COMMANDS = ['curl', 'help', 'clear', 'whoami', 'exit']
-/** curl options followed by a value (skipped when looking for the address) */
-const TAKES_VALUE = new Set(['-o', '-H', '-X', '-d', '-A', '-u', '-e', '--output', '--header', '--request', '--data', '--user-agent', '--user', '--referer'])
+/** curl options followed by a value that this terminal does not use */
+const SKIP_VALUE = new Set(['-o', '-H', '-A', '-u', '-e', '-m', '--output', '--header', '--user-agent', '--user', '--referer', '--max-time', '--connect-timeout'])
+const DATA_FLAGS = new Set(['-d', '--data', '--data-raw', '--data-binary', '--data-urlencode'])
 
-/** Splits a command line, keeping quoted parts together. */
+/** Splits a command line, keeping quoted parts together (a lone "\" continuation is ignored). */
 function tokenize(line: string): string[] {
-  return [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3])
+  return [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]).filter((tok) => tok !== '\\')
 }
 
-/** The museum's host — and, during development, the local server — are the only ones that answer. */
-function answers(url: URL): boolean {
-  const h = url.hostname.toLowerCase()
-  return h === MUSEUM_HOST || url.host === window.location.host || h === 'localhost' || h === '127.0.0.1'
+interface CurlArgs {
+  target?: string
+  method?: string
+  data: string[]
+  include: boolean
+  head: boolean
+  help: boolean
 }
 
-/** Asks the real endpoint; falls back to the same text computed locally if it cannot be reached. */
-async function fetchCurl(path: string, lang: Lang, cols: number): Promise<CurlReply> {
-  try {
-    const res = await fetch(`${CURL_API}?path=${encodeURIComponent(path)}&lang=${lang}&cols=${cols}`, {
-      headers: { accept: 'text/plain' },
-      cache: 'no-store',
-    })
-    // a static host without the endpoint answers with the web app's HTML: use the local copy
-    if (!(res.headers.get('content-type') ?? '').startsWith('text/plain')) throw new Error('no endpoint')
-    return { status: res.status, body: await res.text() }
-  } catch {
-    return renderCurl(path, lang, cols)
+function parseCurl(args: string[]): CurlArgs {
+  const r: CurlArgs = { data: [], include: false, head: false, help: false }
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (a === '-X' || a === '--request') r.method = args[++i]
+    else if (/^-X\w+$/.test(a)) r.method = a.slice(2)
+    else if (DATA_FLAGS.has(a)) r.data.push(args[++i] ?? '')
+    else if (/^-d.+/.test(a)) r.data.push(a.slice(2))
+    else if (a === '-h' || a === '--help') r.help = true
+    else if (a === '--include') r.include = true
+    else if (a === '--head') r.head = true
+    else if (SKIP_VALUE.has(a)) i++
+    else if (/^-[a-zA-Z]+$/.test(a)) {
+      // bundled short flags such as -sL, -sLi, -I
+      if (a.includes('i')) r.include = true
+      if (a.includes('I')) r.head = true
+    } else if (!a.startsWith('-') && !r.target) r.target = a
   }
+  return r
 }
 
 let nextId = 0
-const line = (kind: Kind, text: string): Line => ({ id: nextId++, kind, text })
+const plain = (text: string): Segment[] => [{ text, cls: '' }]
+const line = (kind: Kind, text: string): Line => ({ id: nextId++, kind, segs: plain(text) })
 
 const COLOR: Record<Kind, string> = {
   in: 'text-emerald-100',
   out: 'text-emerald-300',
+  server: 'text-emerald-200',
   err: 'text-amber-300',
   sys: 'text-emerald-500',
   ok: 'text-cyan-300',
@@ -75,8 +89,7 @@ export function TerminalConsole({ variant, onExit }: { variant: 'screen' | 'pane
   const histPos = useRef(-1)
   const inputRef = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
-  const ruler = useRef<HTMLSpanElement>(null)
-  /** text still being "typed" by the terminal, and a way to finish it at once */
+  /** output still being "typed" by the terminal, and a way to finish it at once */
   const typing = useRef<{ skip: () => void } | null>(null)
 
   const print = (...more: Line[]) => setLines((ls) => [...ls, ...more])
@@ -87,76 +100,81 @@ export function TerminalConsole({ variant, onExit }: { variant: 'screen' | 'pane
 
   useEffect(() => () => typing.current?.skip(), [])
 
-  /** Prints a reply progressively, like an old modem (instantly when motion is off). */
-  const typeOut = (kind: Kind, text: string) =>
+  /** Prints output progressively, like an old modem (about a second at most; instant when motion is off). */
+  const typeOut = (kind: Kind, segs: Segment[]) =>
     new Promise<void>((resolve) => {
-      if (off) {
-        print(line(kind, text))
+      const total = visibleLength(segs)
+      if (off || !total) {
+        print({ id: nextId++, kind, segs })
         resolve()
         return
       }
-      const entry = line(kind, '')
+      const entry: Line = { id: nextId++, kind, segs, shown: 0 }
       print(entry)
+      const step = Math.max(9, Math.ceil(total / 60))
       let shown = 0
       let timer = 0
-      const show = (n: number) => setLines((ls) => ls.map((l) => (l.id === entry.id ? { ...l, text: text.slice(0, n) } : l)))
+      const show = (n?: number) => setLines((ls) => ls.map((l) => (l.id === entry.id ? { ...l, shown: n } : l)))
       const finish = () => {
         window.clearInterval(timer)
         typing.current = null
-        show(text.length)
+        show(undefined)
         resolve()
       }
       typing.current = { skip: finish }
       timer = window.setInterval(() => {
-        shown += 9
-        if (shown >= text.length) finish()
+        shown += step
+        if (shown >= total) finish()
         else show(shown)
       }, 16)
     })
 
-  /** How many monospace columns fit, like a real terminal reporting its size (the server clamps to 40–80). */
-  const columns = () => {
-    // layout pixels (offsetWidth / clientWidth) ignore the CSS 3D transform of the monitor
-    const ch = (ruler.current?.offsetWidth ?? 0) / 10
-    const box = scroller.current
-    return box && ch ? Math.floor((box.clientWidth - 12) / ch) : MAX_COLS
-  }
-
   const curl = async (args: string[]) => {
-    let target: string | undefined
-    let help = false
-    for (let i = 0; i < args.length; i++) {
-      const a = args[i]
-      if (a === '-h' || a === '--help') help = true
-      else if (a.startsWith('-')) {
-        if (TAKES_VALUE.has(a)) i++
-      } else if (!target) target = a
-    }
-    if (help || !target) {
+    const a = parseCurl(args)
+    if (a.help || !a.target) {
       print(line('err', TERMINAL_UI.curlUsage[lang] + CURL_COMMAND))
       return
     }
     let url: URL
     try {
-      url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(target) ? target : 'http://' + target)
+      url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(a.target) ? a.target : 'http://' + a.target)
     } catch {
       print(line('err', 'curl: (3) URL rejected: Malformed input to a URL function'))
       return
     }
-    if (!answers(url)) {
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      print(line('err', `curl: (1) Protocol "${url.protocol.replace(':', '')}" not supported`))
+      return
+    }
+    if (url.hostname.toLowerCase().replace(/^www\./, '') !== MUSEUM_HOST) {
       print(line('err', TERMINAL_UI.curlNoHost(url.hostname)[lang]))
       return
     }
-    const replyLang: Lang = url.searchParams.get('lang') === 'fr' ? 'fr' : url.searchParams.get('lang') === 'en' ? 'en' : lang
+    // the visitor's language, unless the address already chooses one
+    if (!url.searchParams.has('lang') && !/^\/(en|fr)(\/|$)/.test(url.pathname)) url.searchParams.set('lang', lang)
+    const method = (a.method ?? (a.head ? 'HEAD' : a.data.length ? 'POST' : 'GET')).toUpperCase()
+
     const pending = line('sys', TERMINAL_UI.connecting[lang])
     print(pending)
-    const reply = await fetchCurl(url.pathname, replyLang, columns())
+    let res
+    try {
+      res = await curlRequest(url, { method, data: a.data.length ? a.data.join('&') : undefined })
+    } catch {
+      setLines((ls) => ls.filter((l) => l.id !== pending.id))
+      print(line('err', `curl: (7) Failed to connect to ${url.hostname} port 443: Couldn't connect to server`))
+      return
+    }
     setLines((ls) => ls.filter((l) => l.id !== pending.id))
-    await typeOut(reply.status === 200 ? 'out' : 'err', reply.body)
-    const isMessage = reply.status === 200 && /^\/?(message)?\/?$/.test(url.pathname)
-    if (isMessage && useMuseumStore.getState().completeMission('message')) {
-      print(line('ok', TERMINAL_UI.received[lang]))
-      announce(TERMINAL_UI.received[lang])
+    if (a.include || a.head) print(line('sys', `HTTP/2 ${res.status}\ncontent-type: ${res.contentType}`))
+    if (res.body) await typeOut('server', parseAnsi(res.body))
+
+    // the first answer from the museum carries the transmission from 2046
+    if (res.ok && method === 'GET' && !useMuseumStore.getState().missions.message) {
+      await typeOut('ok', plain(`\n${TERMINAL_UI.transmission[lang]}\n\n${TERMINAL_MESSAGE[lang]}\n`))
+      if (useMuseumStore.getState().completeMission('message')) {
+        print(line('ok', TERMINAL_UI.received[lang]))
+        announce(TERMINAL_UI.received[lang])
+      }
     }
   }
 
@@ -239,7 +257,7 @@ export function TerminalConsole({ variant, onExit }: { variant: 'screen' | 'pane
   const screen = variant === 'screen'
   return (
     <div
-      className={`flex h-full flex-col font-mono ${screen ? 'text-[19px] leading-[1.35]' : 'text-[13px] leading-snug'}`}
+      className={`flex h-full flex-col font-mono ${screen ? 'text-[18px] leading-[1.3]' : 'text-[12px] leading-snug'}`}
       onMouseUp={() => {
         // click anywhere to type (but keep text selection possible)
         if (!window.getSelection()?.toString()) inputRef.current?.focus({ preventScroll: true })
@@ -252,12 +270,17 @@ export function TerminalConsole({ variant, onExit }: { variant: 'screen' | 'pane
         aria-label={TERMINAL_UI.label[lang]}
         className={`min-h-0 flex-1 overflow-y-auto ${screen ? 'pr-2' : 'max-h-[46svh] min-h-[16rem]'}`}
       >
-        <span ref={ruler} aria-hidden="true" className="pointer-events-none invisible absolute font-mono whitespace-pre">
-          0000000000
-        </span>
         {lines.map((l) => (
-          <pre key={l.id} className={`m-0 font-mono break-words whitespace-pre-wrap ${COLOR[l.kind]}`}>
-            {l.text}
+          <pre
+            key={l.id}
+            // the server draws 80-column art: keep it intact (scroll sideways on narrow panels)
+            className={`m-0 font-mono ${l.kind === 'server' ? 'overflow-x-auto whitespace-pre' : 'break-words whitespace-pre-wrap'} ${COLOR[l.kind]}`}
+          >
+            {(l.shown === undefined ? l.segs : sliceSegments(l.segs, l.shown)).map((sg, i) => (
+              <span key={i} className={sg.cls || undefined}>
+                {sg.text}
+              </span>
+            ))}
           </pre>
         ))}
         <div className="flex items-baseline gap-[0.6ch] text-emerald-100">

@@ -1,3 +1,7 @@
 {
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/api/curl", "destination": "https://musee-futurs-oublies.vercel.app/" },
+    { "source": "/api/curl/:path*", "destination": "https://musee-futurs-oublies.vercel.app/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }

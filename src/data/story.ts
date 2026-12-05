@@ -140,7 +140,7 @@ export const PLACEHOLDER_TEXT = L(
   'The game will live here. For now, this fragment is yours.',
 )
 
-/** The message from 2046, served by the real `curl` endpoint (src/lib/curl.ts) and the in-game terminal. */
+/** The message from 2046, received by the in-game terminal after its first answer from the museum's curl server. */
 export const TERMINAL_MESSAGE = L(
   'MESSAGE REÇU — 2046\n\nElle n’était pas méchante.\nElle était sans surveillance.\n\nApprends à la lire\ntant qu’elle sait encore t’écouter.\n\n— toi',
   'MESSAGE RECEIVED — 2046\n\nIt wasn’t cruel.\nIt was unattended.\n\nLearn to read it\nwhile it still knows how to listen.\n\n— you',
@@ -154,8 +154,20 @@ export const TERMINAL_UI = {
     'ARCHIVES-OS 2046 · temporal link established\nOnly one server still answers. Type `help`.',
   ),
   help: L(
-    'commandes :\n  curl <adresse>   interroge un serveur\n  clear            efface l’écran\n  whoami           qui es-tu ?\n  exit             ferme le terminal',
-    'commands:\n  curl <address>   query a server\n  clear            clear the screen\n  whoami           who are you?\n  exit             close the terminal',
+    `commandes :
+  curl <adresse>   interroge un serveur (-X, -d, -i, -I)
+  clear            efface l’écran
+  whoami           qui es-tu ?
+  exit             ferme le terminal
+
+le musée a ses propres commandes : curl -sL musee-futurs-oublies.vercel.app/help`,
+    `commands:
+  curl <address>   query a server (-X, -d, -i, -I)
+  clear            clear the screen
+  whoami           who are you?
+  exit             close the terminal
+
+the museum has its own commands: curl -sL musee-futurs-oublies.vercel.app/help`,
   ),
   whoami: L('visiteur (2026) — mémoire : instable', 'visitor (2026) — memory: unstable'),
   notFound: (cmd: string) => L(`${cmd} : commande introuvable. Tape \`help\`.`, `${cmd}: command not found. Type \`help\`.`),
@@ -163,6 +175,7 @@ export const TERMINAL_UI = {
   curlNoHost: (host: string) =>
     L(`curl: (6) Could not resolve host: ${host}\n# en 2046, plus rien d’autre ne répond.`, `curl: (6) Could not resolve host: ${host}\n# in 2046, nothing else answers.`),
   connecting: L('connexion…', 'connecting…'),
+  transmission: L('── transmission entrante · 2046 ──', '── incoming transmission · 2046 ──'),
   received: L('Message reçu. La clé « Le message » est à toi.', 'Message received. The key “The message” is yours.'),
   run: L('Lancer la commande', 'Run the command'),
   inputLabel: L('Commande', 'Command'),

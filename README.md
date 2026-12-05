@@ -75,24 +75,18 @@ Hooks for the other challenges are marked `TODO-CHALLENGE`:
 
 ## curl-moi ça — the Archive Terminal
 
-The museum answers command-line clients:
+The museum's curl server lives at `musee-futurs-oublies.vercel.app`
+(`curl -sL musee-futurs-oublies.vercel.app/help` lists its commands).
 
-```bash
-curl -sL musee-futurs-oublies.vercel.app            # the message from 2046
-curl -sL musee-futurs-oublies.vercel.app/help       # the other paths
-curl -sL "musee-futurs-oublies.vercel.app/?lang=fr" # in French
-```
-
-- `middleware.ts` (Vercel Routing Middleware) sends plain text (80 columns, ASCII-friendly) to
-  curl / wget / HTTPie / PowerShell user agents; browsers get the web app. `/api/curl?path=&lang=&cols=`
-  always returns the text (used by the in-game terminal; `cols` 40–80).
-- The text is built in one place, `src/lib/curl.ts`, from `src/data/story.ts`. `vite.config.ts`
-  serves the same responses during `npm run dev` / `npm run preview` (`curl localhost:5173`).
 - In the hall, the computer's monitor hosts a real shell (`src/components/TerminalConsole.tsx`,
-  mapped onto the 3D screen by `src/three/TerminalScreen.tsx`): `help`, `curl <address>`, `clear`,
-  `whoami`, `exit`, history (↑ ↓) and Tab completion. Its `curl` really fetches the endpoint (with
-  an offline fallback); receiving the message gives the key "The message". In 2D and on narrow
-  screens the same shell opens as a panel.
+  mapped onto the 3D screen by `src/three/TerminalScreen.tsx`): `help`, `curl <address>` (with
+  `-X`, `-d`, `-i`, `-I`), `clear`, `whoami`, `exit`, history (↑ ↓) and Tab completion. In 2D and on
+  narrow screens the same shell opens as a panel.
+- Its `curl` really queries the curl server and renders its ANSI colours. That server sends no
+  CORS headers, so the browser goes through a same-origin proxy, `/api/curl/<path>` → the server:
+  a rewrite in `vercel.json` in production, `server.proxy` / `preview.proxy` in `vite.config.ts`
+  locally (`src/lib/curl.ts`).
+- The first answer received brings the transmission from 2046 and the key "The message".
 
 ## Accessibility
 

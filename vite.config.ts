@@ -1,22 +1,17 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig, type Connect, type Plugin } from 'vite'
-import { CLI_HEADERS, handleCliRequest } from './src/lib/curl'
+import { defineConfig, type ProxyOptions } from 'vite'
 
-/** Same behaviour as `middleware.ts` on Vercel, for `npm run dev` and `npm run preview`. */
-function curlEndpoint(): Plugin {
-  const handler: Connect.NextHandleFunction = (req, res, next) => {
-    const reply = handleCliRequest(new URL(req.url ?? '/', 'http://localhost'), req.headers['user-agent'])
-    if (!reply) return next()
-    res.statusCode = reply.status
-    for (const [k, v] of Object.entries(CLI_HEADERS)) res.setHeader(k, v)
-    res.end(reply.body)
-  }
-  return {
-    name: 'curl-endpoint',
-    configureServer: (server) => void server.middlewares.use(handler),
-    configurePreviewServer: (server) => void server.middlewares.use(handler),
-  }
+/**
+ * The in-game terminal talks to the museum's curl server through `/api/curl/*` (same origin, as
+ * that server sends no CORS headers). On Vercel this is a rewrite in vercel.json; here, a proxy.
+ */
+const curlProxy: Record<string, ProxyOptions> = {
+  '/api/curl': {
+    target: 'https://musee-futurs-oublies.vercel.app',
+    changeOrigin: true,
+    rewrite: (path) => path.replace(/^\/api\/curl\/?/, '/'),
+  },
 }
 
 // https://vite.dev/config/
@@ -25,7 +20,9 @@ export default defineConfig({
     // Remove this `apply` property to enable devtools for build as well
     apply: 'serve',
   },
-  plugins: [curlEndpoint(), react(), tailwindcss()],
+  plugins: [react(), tailwindcss()],
+  server: { proxy: curlProxy },
+  preview: { proxy: curlProxy },
   build: {
     // the lazy-loaded 3D chunk (three.js) is large by nature
     chunkSizeWarningLimit: 1300,

@@ -1,154 +1,129 @@
 /*
- * "curl-moi ça": what the museum answers to a command-line client.
- *
- * Pure (no DOM, no React): it is used by
- *  - the Vercel routing middleware (`/middleware.ts`) for real `curl` requests,
- *  - the Vite dev/preview server (`vite.config.ts`), so `curl localhost:5173` works too,
- *  - the in-game terminal, as an offline fallback when the endpoint cannot be reached.
- *
- * Every line fits in 80 columns (or the `cols` asked for, 40–80) and is plain ASCII-friendly.
+ * "curl-moi ça": the museum's curl server lives at its own address (MUSEUM_HOST) and answers in
+ * plain text with ANSI colours. That server sends no CORS headers, so the in-game terminal reaches
+ * it through a same-origin proxy: `/api/curl/<path>?<query>` → `https://MUSEUM_HOST/<path>?<query>`
+ *   - production: a rewrite in vercel.json,
+ *   - `npm run dev` / `npm run preview`: the proxy in vite.config.ts.
  */
-import { TERMINAL_MESSAGE } from '../data/story'
-import type { Lang } from '../types'
 
-/** The public address the terminal (and the real curl) talks to. */
+/** The museum's curl server (what visitors type, in the game and in their real terminal). */
 export const MUSEUM_HOST = 'musee-futurs-oublies.vercel.app'
 export const CURL_COMMAND = `curl -sL ${MUSEUM_HOST}`
-/** Endpoint the in-game terminal fetches (any user agent). */
-export const CURL_API = '/api/curl'
+/** Same-origin prefix proxied to MUSEUM_HOST. */
+export const CURL_PROXY = '/api/curl'
 
-/** Output width: 80 columns for a real terminal; the in-game terminal may ask for fewer (40 minimum). */
-export const MAX_COLS = 80
-export const MIN_COLS = 40
-const clampCols = (n: number) => (Number.isFinite(n) ? Math.max(MIN_COLS, Math.min(MAX_COLS, Math.floor(n))) : MAX_COLS)
+export interface CurlResult {
+  ok: boolean
+  status: number
+  statusText: string
+  contentType: string
+  body: string
+}
 
-/** Typographic characters that some terminals (Windows cmd…) mangle. */
-const ascii = (s: string) =>
-  s
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”«»]/g, '"')
-    .replace(/[—–]/g, '--')
-    .replace(/…/g, '...')
-    .replace(/ /g, ' ')
+/** Sends a request to the museum's curl server through the proxy. Throws on network failure. */
+export async function curlRequest(
+  url: URL,
+  { method = 'GET', data }: { method?: string; data?: string },
+): Promise<CurlResult> {
+  const res = await fetch(CURL_PROXY + url.pathname + url.search, {
+    method,
+    cache: 'no-store',
+    headers: data !== undefined ? { 'content-type': 'application/x-www-form-urlencoded' } : undefined,
+    body: data,
+  })
+  const contentType = res.headers.get('content-type') ?? ''
+  // if the proxy is missing, the static host answers with the web app itself: that is not the museum
+  if (contentType.startsWith('text/html')) throw new Error('proxy unavailable')
+  return {
+    ok: res.ok,
+    status: res.status,
+    statusText: res.statusText,
+    contentType,
+    body: method === 'HEAD' ? '' : await res.text(),
+  }
+}
 
-/** Wraps text to `width` columns (words longer than a line are cut). */
-function wrap(text: string, width: number): string[] {
-  const out: string[] = []
-  for (const para of text.split('\n')) {
-    if (!para.trim()) {
-      out.push('')
-      continue
+/* ------------------------------------------------------------------ ANSI colours */
+
+export interface Segment {
+  text: string
+  /** CSS classes for the active SGR attributes ('' = default) */
+  cls: string
+}
+
+const FG: Record<number, string> = {
+  30: 'text-slate-500',
+  31: 'text-rose-400',
+  32: 'text-emerald-300',
+  33: 'text-amber-300',
+  34: 'text-sky-400',
+  35: 'text-fuchsia-300',
+  36: 'text-cyan-300',
+  37: 'text-slate-100',
+  90: 'text-slate-500',
+  91: 'text-rose-300',
+  92: 'text-emerald-200',
+  93: 'text-amber-200',
+  94: 'text-sky-300',
+  95: 'text-fuchsia-200',
+  96: 'text-cyan-200',
+  97: 'text-white',
+}
+
+/**
+ * Splits terminal output into styled segments. Handles the SGR codes the server uses
+ * (reset, bold, dim, italic, underline, foreground colours); any other escape sequence is dropped.
+ */
+export function parseAnsi(input: string): Segment[] {
+  const out: Segment[] = []
+  let fg = ''
+  let bold = false
+  let dim = false
+  let italic = false
+  let underline = false
+  const cls = () =>
+    [fg, bold && 'font-bold', dim && 'opacity-60', italic && 'italic', underline && 'underline'].filter(Boolean).join(' ')
+  const push = (text: string) => {
+    if (!text) return
+    const c = cls()
+    const last = out[out.length - 1]
+    if (last && last.cls === c) last.text += text
+    else out.push({ text, cls: c })
+  }
+  // eslint-disable-next-line no-control-regex
+  const re = /\x1b\[([0-9;]*)([A-Za-z])|\x1b[^[]/g
+  let at = 0
+  for (let m = re.exec(input); m; m = re.exec(input)) {
+    push(input.slice(at, m.index))
+    at = re.lastIndex
+    if (m[2] !== 'm') continue // cursor moves, clears… mean nothing in a log
+    for (const code of (m[1] || '0').split(';').map(Number)) {
+      if (code === 0) [fg, bold, dim, italic, underline] = ['', false, false, false, false]
+      else if (code === 1) bold = true
+      else if (code === 2) dim = true
+      else if (code === 3) italic = true
+      else if (code === 4) underline = true
+      else if (code === 22) bold = dim = false
+      else if (code === 23) italic = false
+      else if (code === 24) underline = false
+      else if (code === 39) fg = ''
+      else if (FG[code]) fg = FG[code]
     }
-    let line = ''
-    for (const word of para.split(/\s+/)) {
-      if (!line) line = word
-      else if (line.length + 1 + word.length <= width) line += ' ' + word
-      else {
-        out.push(line)
-        line = word
-      }
-      while (line.length > width) {
-        out.push(line.slice(0, width))
-        line = line.slice(width)
-      }
-    }
-    out.push(line)
+  }
+  push(input.slice(at))
+  return out
+}
+
+/** The first `n` visible characters of a list of segments (for the typing effect). */
+export function sliceSegments(segments: Segment[], n: number): Segment[] {
+  const out: Segment[] = []
+  let left = n
+  for (const s of segments) {
+    if (left <= 0) break
+    out.push(s.text.length <= left ? s : { ...s, text: s.text.slice(0, left) })
+    left -= s.text.length
   }
   return out
 }
 
-const TXT = {
-  title: { fr: 'MUSEE DES FUTURS OUBLIES', en: 'THE MUSEUM OF FORGOTTEN FUTURES' },
-  link: { fr: 'liaison 2046 -> 2026  ::  signal faible', en: 'link 2046 -> 2026  ::  weak signal' },
-  visit: { fr: 'Le musee, en entier :', en: 'The whole museum:' },
-  paths: { fr: 'Autres chemins :', en: 'Other paths:' },
-  helpLine: { fr: 'ce texte', en: 'this text' },
-  msgLine: { fr: 'le message de 2046', en: 'the message from 2046' },
-  frLine: { fr: 'en francais', en: 'in French' },
-  lost: { fr: '404 -- cette annee est perdue.', en: '404 -- this year is lost.' },
-  lostHint: { fr: 'Rien ne repond ici. Essaie :', en: 'Nothing answers here. Try:' },
-} satisfies Record<string, Record<Lang, string>>
-
-/** Builds one page at a given width. */
-function page(lang: Lang, cols: number, body: (indent: (text: string) => string[]) => string[]): string {
-  const inner = cols - 4
-  const rule = '+' + '-'.repeat(cols - 2) + '+'
-  const center = (text: string) =>
-    wrap(text, inner).map((t) => '| ' + (' '.repeat(Math.max(0, Math.floor((inner - t.length) / 2))) + t).padEnd(inner) + ' |')
-  /** a paragraph indented by two spaces (blank lines stay empty) */
-  const indent = (text: string) => wrap(ascii(text), cols - 2).map((l) => (l ? '  ' + l : ''))
-  return [rule, ...center(TXT.title[lang]), ...center(TXT.link[lang]), rule, '', ...body(indent), ''].join('\n')
-}
-
-/** The message from 2046 (the memory key "The message"). */
-const messagePage = (lang: Lang, cols: number) =>
-  page(lang, cols, (indent) => [
-    ...indent(TERMINAL_MESSAGE[lang]),
-    '',
-    // a URL must never be cut: drop the scheme when the line is too narrow for it
-    ...indent(`${TXT.visit[lang]} ${cols - 2 >= MUSEUM_HOST.length + 8 ? 'https://' : ''}${MUSEUM_HOST}`),
-    ...indent(`${TXT.paths[lang]} /help`),
-  ])
-
-const helpPage = (lang: Lang, cols: number) =>
-  page(lang, cols, (indent) =>
-    [
-      [`curl -sL ${MUSEUM_HOST}`, TXT.msgLine[lang]],
-      [`curl -sL ${MUSEUM_HOST}/help`, TXT.helpLine[lang]],
-      [`curl -sL "${MUSEUM_HOST}/?lang=fr"`, TXT.frLine[lang]],
-    ].flatMap(([cmd, note]) =>
-      // command and comment side by side when they fit, otherwise the comment goes first
-      cols >= 54 + note.length + 4 ? [`  ${cmd}`.padEnd(54) + `# ${note}`] : [...indent(`# ${note}`), ...indent(cmd)],
-    ),
-  )
-
-const lostPage = (lang: Lang, cols: number, path: string) =>
-  page(lang, cols, (indent) => [
-    ...indent(`${TXT.lost[lang]}  (${path.slice(0, 40)})`),
-    '',
-    ...indent(`${TXT.lostHint[lang]} curl -sL ${MUSEUM_HOST}`),
-  ])
-
-export interface CurlReply {
-  status: number
-  body: string
-}
-
-/** The text served for a path ("/", "/help", anything else is a lost year), `cols` wide (40–80). */
-export function renderCurl(path: string, lang: Lang = 'en', cols: number = MAX_COLS): CurlReply {
-  const w = clampCols(cols)
-  const p = ('/' + path.replace(/^\/+/, '')).replace(/\/+$/, '') || '/'
-  if (p === '/' || p === '/message') return { status: 200, body: messagePage(lang, w) }
-  if (p === '/help') return { status: 200, body: helpPage(lang, w) }
-  return { status: 404, body: lostPage(lang, w, p) }
-}
-
-/** User agents that get the text version of the site instead of the web app. */
-const CLI_AGENT = /\b(curl|wget|httpie|xh|powershell|libfetch|aria2)\b/i
-
-export const isCliAgent = (userAgent: string | null | undefined) => CLI_AGENT.test(userAgent ?? '')
-
-const pickLang = (url: URL): Lang => (url.searchParams.get('lang') === 'fr' ? 'fr' : 'en')
-
-/**
- * Decides whether a request is for the terminal, and what to answer. Returns null to let the
- * web app handle it.
- *  - `/api/curl?path=/help&lang=en&cols=60` — always text (used by the in-game terminal),
- *  - any page path requested by curl / wget / HTTPie / PowerShell — text,
- *  - everything else — null (the SPA).
- */
-export function handleCliRequest(url: URL, userAgent: string | null | undefined): CurlReply | null {
-  if (url.pathname === CURL_API || url.pathname === CURL_API + '/') {
-    return renderCurl(url.searchParams.get('path') ?? '/', pickLang(url), Number(url.searchParams.get('cols') ?? MAX_COLS))
-  }
-  if (url.pathname.startsWith('/assets/') || /\.[a-z0-9]+$/i.test(url.pathname)) return null
-  if (!isCliAgent(userAgent)) return null
-  return renderCurl(url.pathname, pickLang(url), Number(url.searchParams.get('cols') ?? MAX_COLS))
-}
-
-export const CLI_HEADERS = {
-  'content-type': 'text/plain; charset=utf-8',
-  'cache-control': 'no-store',
-  vary: 'User-Agent',
-  'access-control-allow-origin': '*',
-} as const
+export const visibleLength = (segments: Segment[]) => segments.reduce((n, s) => n + s.text.length, 0)

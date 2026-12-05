@@ -6,9 +6,8 @@
     "types": ["node"],
     "skipLibCheck": true,
 
-    /* Bundler mode: vite.config.ts and middleware.ts are bundled (Vite / Vercel) and import src/lib/curl.ts */
-    "module": "esnext",
-    "moduleResolution": "bundler",
+    /* Bundler mode */
+    "module": "nodenext",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
@@ -20,5 +19,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "middleware.ts"]
+  "include": ["vite.config.ts"]
 }
